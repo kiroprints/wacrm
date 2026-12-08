@@ -422,7 +422,7 @@ async function notifyOwnerOnTelegram(
 
 /** Chunks of the synced "[Auto] All products and prices" document
  *  (written hourly by wacrm-knowledge-sync). Empty on any failure. */
-async function loadPriceListChunks(
+export async function loadPriceListChunks(
   db: ReturnType<typeof supabaseAdmin>,
   accountId: string,
 ): Promise<string[]> {

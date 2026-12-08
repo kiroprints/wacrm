@@ -1,4 +1,4 @@
-import type { ChatMessage } from './types'
+import type { ChatMessage } from './types';
 
 /**
  * The text to retrieve knowledge against: the most recent customer
@@ -8,9 +8,9 @@ import type { ChatMessage } from './types'
  */
 export function latestUserMessage(messages: ChatMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user') return messages[i].content
+    if (messages[i].role === 'user') return messages[i].content;
   }
-  return messages.length > 0 ? messages[messages.length - 1].content : ''
+  return messages.length > 0 ? messages[messages.length - 1].content : '';
 }
 
 /**
@@ -22,15 +22,15 @@ export function latestUserMessage(messages: ChatMessage[]): string {
 export function unansweredUserMessages(messages: ChatMessage[]): string {
   // Every customer message since the last business reply, and at least
   // the customer's last 3 messages (a question may sit behind a "hi").
-  const run: string[] = []
-  let answered = false
+  const run: string[] = [];
+  let answered = false;
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'user') {
-      answered = true
-      continue
+      answered = true;
+      continue;
     }
-    if (answered && run.length >= 3) break
-    run.unshift(messages[i].content)
+    if (answered && run.length >= 3) break;
+    run.unshift(messages[i].content);
   }
-  return run.length > 0 ? run.join('\n') : latestUserMessage(messages)
+  return run.length > 0 ? run.join('\n') : latestUserMessage(messages);
 }

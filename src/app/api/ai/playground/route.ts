@@ -5,7 +5,9 @@ import { loadAiConfig } from '@/lib/ai/config'
 import { retrieveKnowledge } from '@/lib/ai/knowledge'
 import { generateReply } from '@/lib/ai/generate'
 import { buildSystemPrompt } from '@/lib/ai/defaults'
-import { latestUserMessage } from '@/lib/ai/query'
+import { unansweredUserMessages } from '@/lib/ai/query'
+import { loadPriceListChunks } from '@/lib/ai/auto-reply'
+import { supabaseAdmin } from '@/lib/ai/admin-client'
 import { AiError, type ChatMessage } from '@/lib/ai/types'
 import { getT } from '@/lib/i18n/translate'
 
@@ -79,12 +81,14 @@ export async function POST(request: Request) {
       supabase,
       accountId,
       config,
-      latestUserMessage(messages),
+      unansweredUserMessages(messages),
     )
+    // Kiro Prints: mirror the live bot (price list + offers always included).
+    const priceList = await loadPriceListChunks(supabaseAdmin(), accountId)
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
-      knowledge,
+      knowledge: [...priceList.filter((c) => !knowledge.includes(c)), ...knowledge],
     })
 
     const { text, handoff } = await generateReply({ config, systemPrompt, messages })
