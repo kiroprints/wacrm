@@ -150,10 +150,18 @@ export async function dispatchInboundToAiReply(
       unansweredUserMessages(messages)
     );
 
+    // Kiro Prints: always give the bot the full price list, whatever the
+    // customer just typed, so a price asked earlier is never missing.
+    const priceList = await loadPriceListChunks(db, accountId);
+    const groundedKnowledge = [
+      ...priceList.filter((c) => !knowledge.includes(c)),
+      ...knowledge,
+    ];
+
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
-      knowledge,
+      knowledge: groundedKnowledge,
     });
 
     const { text, handoff, usage } = await generateReply({
@@ -384,5 +392,31 @@ async function notifyOwnerOnTelegram(
       console.warn('[ai auto-reply] Telegram notify failed:', res.status);
   } catch (err) {
     console.warn('[ai auto-reply] Telegram notify failed:', err);
+  }
+}
+
+/** Chunks of the synced "[Auto] All products and prices" document
+ *  (written hourly by wacrm-knowledge-sync). Empty on any failure. */
+async function loadPriceListChunks(
+  db: ReturnType<typeof supabaseAdmin>,
+  accountId: string,
+): Promise<string[]> {
+  try {
+    const { data: doc } = await db
+      .from('ai_knowledge_documents')
+      .select('id')
+      .eq('account_id', accountId)
+      .eq('title', '[Auto] All products and prices')
+      .limit(1)
+      .maybeSingle();
+    if (!doc) return [];
+    const { data: chunks } = await db
+      .from('ai_knowledge_chunks')
+      .select('content, chunk_index')
+      .eq('document_id', doc.id)
+      .order('chunk_index', { ascending: true });
+    return (chunks ?? []).map((c: { content: string }) => c.content);
+  } catch {
+    return [];
   }
 }

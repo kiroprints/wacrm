@@ -20,9 +20,16 @@ export function latestUserMessage(messages: ChatMessage[]): string {
  * question searched. Falls back to latestUserMessage().
  */
 export function unansweredUserMessages(messages: ChatMessage[]): string {
+  // Every customer message since the last business reply, and at least
+  // the customer's last 3 messages (a question may sit behind a "hi").
   const run: string[] = []
+  let answered = false
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role !== 'user') break
+    if (messages[i].role !== 'user') {
+      answered = true
+      continue
+    }
+    if (answered && run.length >= 3) break
     run.unshift(messages[i].content)
   }
   return run.length > 0 ? run.join('\n') : latestUserMessage(messages)

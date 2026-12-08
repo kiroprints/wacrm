@@ -26,7 +26,7 @@ describe('latestUserMessage', () => {
 import { unansweredUserMessages } from './query'
 
 describe('unansweredUserMessages', () => {
-  it('joins every customer message since the last business reply', () => {
+  it('joins the unanswered messages plus earlier ones up to 3', () => {
     expect(
       unansweredUserMessages([
         { role: 'user', content: 'old' },
@@ -34,7 +34,17 @@ describe('unansweredUserMessages', () => {
         { role: 'user', content: 'How much is the elixa lamp' },
         { role: 'user', content: 'Hi there' },
       ]),
-    ).toBe('How much is the elixa lamp\nHi there')
+    ).toBe('old\nHow much is the elixa lamp\nHi there')
+  })
+  it('keeps an earlier question even after a business reply', () => {
+    expect(
+      unansweredUserMessages([
+        { role: 'user', content: 'How much is the elixa lamp' },
+        { role: 'user', content: 'Hi there' },
+        { role: 'assistant', content: 'passing you to our team' },
+        { role: 'user', content: 'Hi' },
+      ]),
+    ).toBe('How much is the elixa lamp\nHi there\nHi')
   })
   it('falls back to the latest customer message', () => {
     expect(
