@@ -96,6 +96,26 @@ export async function dispatchInboundToAiReply(
     const messages = await buildConversationContext(db, conversationId)
     if (messages.length === 0) return
 
+    // Kiro Prints: on the last allowed reply, hand over to the team with a
+    // short message instead of answering and then going silent at the cap.
+    if (
+      config.autoReplyMaxPerConversation > 1 &&
+      (conv.ai_reply_count ?? 0) >= config.autoReplyMaxPerConversation - 1
+    ) {
+      await handOffToHuman({
+        db,
+        accountId,
+        conversationId,
+        contactId,
+        configOwnerUserId,
+        handoffAgentId: config.handoffAgentId,
+        messages,
+        replyCount: conv.ai_reply_count ?? 0,
+        reason: 'reached the reply limit',
+      })
+      return
+    }
+
     // Account-wide throttle on the shared BYO key. The per-conversation
     // cap bounds one thread; this bounds a burst across many threads (a
     // marketing blast landing 200 replies at once) so we never run the
@@ -157,30 +177,19 @@ export async function dispatchInboundToAiReply(
     })
 
     if (handoff || !text) {
-      // The model can't (or shouldn't) answer — stop auto-replying on
-      // this thread and hand it to a human. We (a) pause the bot here
-      // (sticky until re-enabled), (b) route the conversation to the
-      // configured handoff agent — null leaves it in the shared queue —
-      // and (c) leave a short internal note so whoever picks it up has
-      // context. Assigning fires the `on_conversation_assigned` trigger,
-      // which notifies the agent.
-      const summary = buildHandoffSummary({
+      // The model can't (or shouldn't) answer: tell the customer politely,
+      // pause the bot on this thread, and notify the team.
+      await handOffToHuman({
+        db,
+        accountId,
+        conversationId,
+        contactId,
+        configOwnerUserId,
+        handoffAgentId: config.handoffAgentId,
         messages,
         replyCount: conv.ai_reply_count ?? 0,
+        reason: 'could not answer confidently',
       })
-      await db
-        .from('conversations')
-        .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
-        .eq('id', conversationId)
-      // Only set the assignee when a target is configured AND the thread
-      // isn't already owned — never stomp an existing human assignment.
-      if (config.handoffAgentId) {
-        await db
-          .from('conversations')
-          .update({ assigned_agent_id: config.handoffAgentId })
-          .eq('id', conversationId)
-          .is('assigned_agent_id', null)
-      }
       return
     }
 
@@ -264,5 +273,105 @@ async function showTypingIndicator(
     })
   } catch (err) {
     console.warn('[ai auto-reply] typing indicator failed (continuing):', err)
+  }
+}
+
+/** What the customer sees when the bot passes the chat to the team. */
+export const HANDOFF_CUSTOMER_MESSAGE =
+  "Thank you for your message! I'm passing this chat to our team so they can help you personally. " +
+  'A member of the Kiro Prints team will reply here as soon as possible.'
+
+/**
+ * Kiro Prints handoff: (1) send the customer a short, polite note,
+ * (2) pause the bot on this thread and leave the internal summary,
+ * (3) assign the configured agent if any, (4) ping the owner on Telegram.
+ * Each step is best-effort so one failure never blocks the others.
+ */
+async function handOffToHuman(args: {
+  db: ReturnType<typeof supabaseAdmin>
+  accountId: string
+  conversationId: string
+  contactId: string
+  configOwnerUserId: string
+  handoffAgentId: string | null
+  messages: Parameters<typeof buildHandoffSummary>[0]['messages']
+  replyCount: number
+  reason: string
+}): Promise<void> {
+  const { db, conversationId } = args
+  const summary = buildHandoffSummary({
+    messages: args.messages,
+    replyCount: args.replyCount,
+  })
+
+  // Pause first, so a second inbound arriving meanwhile can't trigger
+  // a second handoff message.
+  await db
+    .from('conversations')
+    .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
+    .eq('id', conversationId)
+
+  try {
+    await engineSendText({
+      accountId: args.accountId,
+      userId: args.configOwnerUserId,
+      conversationId,
+      contactId: args.contactId,
+      text: HANDOFF_CUSTOMER_MESSAGE,
+      aiGenerated: true,
+    })
+  } catch (err) {
+    console.error('[ai auto-reply] handoff message failed:', err)
+  }
+
+  if (args.handoffAgentId) {
+    await db
+      .from('conversations')
+      .update({ assigned_agent_id: args.handoffAgentId })
+      .eq('id', conversationId)
+      .is('assigned_agent_id', null)
+  }
+
+  await notifyOwnerOnTelegram(db, args.contactId, args.reason, summary)
+}
+
+/** Sends the owner a Telegram message. Silently skipped when the
+ *  TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID env vars aren't set. */
+async function notifyOwnerOnTelegram(
+  db: ReturnType<typeof supabaseAdmin>,
+  contactId: string,
+  reason: string,
+  summary: string,
+): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN
+  const chatId = process.env.TELEGRAM_CHAT_ID
+  if (!token || !chatId) return
+  try {
+    const { data: contact } = await db
+      .from('contacts')
+      .select('name, phone')
+      .eq('id', contactId)
+      .maybeSingle()
+    const who = [contact?.name, contact?.phone ? `+${String(contact.phone).replace(/^\+/, '')}` : null]
+      .filter(Boolean)
+      .join(' ')
+    const site = process.env.NEXT_PUBLIC_SITE_URL || ''
+    const text = [
+      '🙋 WhatsApp chat handed to you',
+      `Customer: ${who || 'unknown'}`,
+      `Why: the bot ${reason}.`,
+      summary,
+      site ? `Reply in the inbox: ${site.replace(/\/$/, '')}/inbox` : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+    })
+    if (!res.ok) console.warn('[ai auto-reply] Telegram notify failed:', res.status)
+  } catch (err) {
+    console.warn('[ai auto-reply] Telegram notify failed:', err)
   }
 }
