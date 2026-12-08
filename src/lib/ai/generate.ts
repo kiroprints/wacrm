@@ -93,6 +93,7 @@ export function toWhatsAppFormatting(text: string): string {
     .replace(/__(.+?)__/g, '_$1_')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1: $2')
     .replace(/^#{1,6}\s+/gm, '')
+    .replace(/<(https?:\/\/[^>\s]+)>/g, '$1')
 }
 
 /**
