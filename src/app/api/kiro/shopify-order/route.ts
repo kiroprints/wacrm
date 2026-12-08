@@ -3,12 +3,12 @@
 // the order so the hourly backup job in wacrm-knowledge-sync skips it.
 import { NextResponse, after } from 'next/server';
 import {
-  announceOrder,
   getOrder,
   markAlerted,
   shopifyReady,
   verifyShopifyHmac,
 } from '@/lib/kiro/ops';
+import { announceOrder } from '@/lib/kiro/notify';
 
 export const maxDuration = 30;
 

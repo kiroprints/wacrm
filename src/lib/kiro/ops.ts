@@ -248,7 +248,7 @@ export function hasTag(o: Pick<KiroOrder, 'tags'>, tag: string) {
 export function inr(n: number) {
   return `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 }
-function itemLabel(li: KiroOrder['items'][number]) {
+export function itemLabel(li: KiroOrder['items'][number]) {
   return `${li.qty} × ${li.title}${li.variant && li.variant !== 'Default Title' ? ` (${li.variant})` : ''}`;
 }
 export function adminLink(o: Pick<KiroOrder, 'legacyId'>) {
@@ -305,11 +305,4 @@ export function codText(o: KiroOrder) {
     '2. When they reply YES, tap "Customer said YES" (it tags the order and adds it to the print queue).',
     '3. No reply in 24 hours? Tap "Cancel order".',
   ].join('\n');
-}
-
-/** Full alert for a new order; COD orders get the buttons. */
-export async function announceOrder(o: KiroOrder) {
-  await sendTelegram(newOrderText(o));
-  if (isCod(o) && !hasTag(o, CONFIRMED_TAG))
-    await sendTelegram(codText(o), codButtons(o));
 }

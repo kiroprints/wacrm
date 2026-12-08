@@ -32,6 +32,7 @@ import {
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
+import { handleOwnerMessage } from '@/lib/kiro/wa-owner'
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
@@ -401,6 +402,19 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       for (let i = 0; i < value.messages.length; i++) {
         const message = value.messages[i]
         const contact = value.contacts[i] || value.contacts[0]
+
+        // Kiro Prints: the owner's taps on alert buttons (order YES / cancel)
+        // are handled here and never reach the inbox or the AI bot.
+        try {
+          const handled = await handleOwnerMessage(message, {
+            phoneNumberId,
+            wabaId: config.waba_id ?? null,
+            token: decryptedAccessToken,
+          })
+          if (handled) continue
+        } catch (error) {
+          console.error('[kiro] owner message handling failed:', error)
+        }
 
         await processMessage(
           message,
