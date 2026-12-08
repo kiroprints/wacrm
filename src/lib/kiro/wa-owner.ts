@@ -57,7 +57,9 @@ async function graph(c: Pick<Creds, 'token'>, path: string, body: unknown) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
-    throw new GraphError(data.error?.error_data?.details || data.error?.message || `HTTP ${res.status}`, data.error?.code ?? null);
+    const e = data.error || {};
+    const msg = [e.message, e.error_user_title, e.error_user_msg, e.error_data?.details].filter(Boolean).join(' – ');
+    throw new GraphError(msg || `HTTP ${res.status}`, e.code ?? null);
   }
   return data;
 }
@@ -200,7 +202,7 @@ export async function createTemplates() {
       components: [
         {
           type: 'BODY',
-          text: 'Kiro Prints shop update: {{1}}',
+          text: 'Kiro Prints shop update: {{1}}\n\nReply to this message to get the full details here.',
           example: { body_text: [['New order #1015 – ₹1,699 · 1 × Kiro Elixa Table Lamp · Payment: paid']] },
         },
       ],
@@ -212,7 +214,7 @@ export async function createTemplates() {
       components: [
         {
           type: 'BODY',
-          text: 'Cash on delivery order {{1}} needs the customer\'s confirmation before printing: {{2}}',
+          text: 'Cash on delivery order {{1}} needs the customer\'s confirmation before printing: {{2}}.\n\nTap a button below.',
           example: { body_text: [['#1015 (₹1,798)', '1 × Kiro Ondelle Table Lamp']] },
         },
         {
