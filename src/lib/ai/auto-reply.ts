@@ -164,11 +164,31 @@ export async function dispatchInboundToAiReply(
       knowledge: groundedKnowledge,
     });
 
-    const { text, handoff, usage } = await generateReply({
-      config,
-      systemPrompt,
-      messages,
-    });
+    let generated: Awaited<ReturnType<typeof generateReply>>;
+    try {
+      generated = await generateReply({
+        config,
+        systemPrompt,
+        messages,
+      });
+    } catch (err) {
+      // Kiro Prints: the AI service failed (e.g. free-tier daily limit).
+      // Never leave the customer in silence: hand over to the team.
+      console.error('[ai auto-reply] generateReply failed, handing off:', err);
+      await handOffToHuman({
+        db,
+        accountId,
+        conversationId,
+        contactId,
+        configOwnerUserId,
+        handoffAgentId: config.handoffAgentId,
+        messages,
+        replyCount: conv.ai_reply_count ?? 0,
+        reason: 'hit a technical problem (AI service error)',
+      });
+      return;
+    }
+    const { text, handoff, usage } = generated;
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
@@ -197,6 +217,10 @@ export async function dispatchInboundToAiReply(
         messages,
         replyCount: conv.ai_reply_count ?? 0,
         reason: 'could not answer confidently',
+        // The model may write its own handover note (e.g. asking for the
+        // order number) before the marker; use it when it's sensible.
+        customerText:
+          handoff && text && text.length <= 600 ? text : undefined,
       });
       return;
     }
@@ -305,6 +329,7 @@ async function handOffToHuman(args: {
   messages: Parameters<typeof buildHandoffSummary>[0]['messages'];
   replyCount: number;
   reason: string;
+  customerText?: string;
 }): Promise<void> {
   const { db, conversationId } = args;
   const summary = buildHandoffSummary({
@@ -325,7 +350,7 @@ async function handOffToHuman(args: {
       userId: args.configOwnerUserId,
       conversationId,
       contactId: args.contactId,
-      text: HANDOFF_CUSTOMER_MESSAGE,
+      text: args.customerText || HANDOFF_CUSTOMER_MESSAGE,
       aiGenerated: true,
     });
   } catch (err) {
@@ -402,18 +427,22 @@ async function loadPriceListChunks(
   accountId: string,
 ): Promise<string[]> {
   try {
-    const { data: doc } = await db
+    const { data: docs } = await db
       .from('ai_knowledge_documents')
       .select('id')
       .eq('account_id', accountId)
-      .eq('title', '[Auto] All products and prices')
-      .limit(1)
-      .maybeSingle();
-    if (!doc) return [];
+      .in('title', [
+        '[Auto] All products and prices',
+        '[Auto] Current offers and discount codes',
+      ]);
+    if (!docs || docs.length === 0) return [];
     const { data: chunks } = await db
       .from('ai_knowledge_chunks')
       .select('content, chunk_index')
-      .eq('document_id', doc.id)
+      .in(
+        'document_id',
+        docs.map((d: { id: string }) => d.id),
+      )
       .order('chunk_index', { ascending: true });
     return (chunks ?? []).map((c: { content: string }) => c.content);
   } catch {
