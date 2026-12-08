@@ -1,31 +1,31 @@
-import { supabaseAdmin } from './admin-client'
-import { loadAiConfig } from './config'
-import { buildConversationContext } from './context'
-import { retrieveKnowledge } from './knowledge'
-import { generateReply } from './generate'
-import { buildSystemPrompt } from './defaults'
-import { buildHandoffSummary } from './handoff'
-import { logAiUsage } from './usage'
-import { latestUserMessage } from './query'
+import { supabaseAdmin } from './admin-client';
+import { loadAiConfig } from './config';
+import { buildConversationContext } from './context';
+import { retrieveKnowledge } from './knowledge';
+import { generateReply } from './generate';
+import { buildSystemPrompt } from './defaults';
+import { buildHandoffSummary } from './handoff';
+import { logAiUsage } from './usage';
+import { unansweredUserMessages } from './query';
 import {
   engineSendText,
   loadAccountMetaCredentials,
-} from '@/lib/flows/meta-send'
-import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
-import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+} from '@/lib/flows/meta-send';
+import { sendTypingIndicator } from '@/lib/whatsapp/meta-api';
+import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
-  accountId: string
-  conversationId: string
-  contactId: string
+  accountId: string;
+  conversationId: string;
+  contactId: string;
   /** The account's WhatsApp config owner, used for the outbound send's
    *  audit columns (mirrors how the flow runner passes it through). */
-  configOwnerUserId: string
+  configOwnerUserId: string;
   /** Meta's wamid of the customer message we're replying to. When set,
    *  a typing indicator (which also marks it read) is shown while the
    *  reply is generated. Optional so older callers keep working. */
-  inboundMessageId?: string
+  inboundMessageId?: string;
 }
 
 /**
@@ -48,7 +48,7 @@ interface DispatchArgs {
  * window check is needed.
  */
 export async function dispatchInboundToAiReply(
-  args: DispatchArgs,
+  args: DispatchArgs
 ): Promise<void> {
   const {
     accountId,
@@ -56,13 +56,13 @@ export async function dispatchInboundToAiReply(
     contactId,
     configOwnerUserId,
     inboundMessageId,
-  } = args
+  } = args;
 
   try {
-    const db = supabaseAdmin()
+    const db = supabaseAdmin();
 
-    const config = await loadAiConfig(db, accountId)
-    if (!config || !config.autoReplyEnabled) return
+    const config = await loadAiConfig(db, accountId);
+    if (!config || !config.autoReplyEnabled) return;
 
     // Deterministic, user-configured responders win over the LLM — the
     // caller already excludes messages a Flow consumed. Message-level
@@ -78,23 +78,23 @@ export async function dispatchInboundToAiReply(
       .eq('account_id', accountId)
       .eq('is_active', true)
       .in('trigger_type', ['new_message_received', 'keyword_match'])
-      .limit(1)
-    if (autoResponders && autoResponders.length > 0) return
+      .limit(1);
+    if (autoResponders && autoResponders.length > 0) return;
 
     const { data: conv, error: convErr } = await db
       .from('conversations')
       .select('assigned_agent_id, ai_autoreply_disabled, ai_reply_count')
       .eq('id', conversationId)
-      .maybeSingle()
-    if (convErr || !conv) return
-    if (conv.assigned_agent_id) return // a human owns this thread
-    if (conv.ai_autoreply_disabled) return // handed off / turned off here
+      .maybeSingle();
+    if (convErr || !conv) return;
+    if (conv.assigned_agent_id) return; // a human owns this thread
+    if (conv.ai_autoreply_disabled) return; // handed off / turned off here
     // Cheap early-out; the authoritative cap check is the atomic claim
     // below (this read can race a concurrent inbound).
-    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return
+    if (conv.ai_reply_count >= config.autoReplyMaxPerConversation) return;
 
-    const messages = await buildConversationContext(db, conversationId)
-    if (messages.length === 0) return
+    const messages = await buildConversationContext(db, conversationId);
+    if (messages.length === 0) return;
 
     // Kiro Prints: on the last allowed reply, hand over to the team with a
     // short message instead of answering and then going silent at the cap.
@@ -112,8 +112,8 @@ export async function dispatchInboundToAiReply(
         messages,
         replyCount: conv.ai_reply_count ?? 0,
         reason: 'reached the reply limit',
-      })
-      return
+      });
+      return;
     }
 
     // Account-wide throttle on the shared BYO key. The per-conversation
@@ -123,13 +123,13 @@ export async function dispatchInboundToAiReply(
     // the auto-reply; the inbound still sits in the inbox for a human.
     const acctLimit = checkRateLimit(
       `ai-autoreply:${accountId}`,
-      RATE_LIMITS.aiAutoReplyAccount,
-    )
+      RATE_LIMITS.aiAutoReplyAccount
+    );
     if (!acctLimit.success) {
       console.warn(
-        `[ai auto-reply] account ${accountId} hit the per-account rate limit — skipping this inbound.`,
-      )
-      return
+        `[ai auto-reply] account ${accountId} hit the per-account rate limit — skipping this inbound.`
+      );
+      return;
     }
 
     // Every gate has passed — we're committed to attempting a reply, so
@@ -139,7 +139,7 @@ export async function dispatchInboundToAiReply(
     // nothing to undo on the handoff / no-text path. Strictly
     // best-effort: a failed indicator must never cost us the reply.
     if (inboundMessageId) {
-      await showTypingIndicator(db, accountId, inboundMessageId)
+      await showTypingIndicator(db, accountId, inboundMessageId);
     }
 
     // Ground the reply in the account's knowledge base (best-effort).
@@ -147,20 +147,20 @@ export async function dispatchInboundToAiReply(
       db,
       accountId,
       config,
-      latestUserMessage(messages),
-    )
+      unansweredUserMessages(messages)
+    );
 
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
-    })
+    });
 
     const { text, handoff, usage } = await generateReply({
       config,
       systemPrompt,
       messages,
-    })
+    });
 
     // Record token spend on the account's BYO key. Fire-and-forget so it
     // never adds latency to the customer-facing send: `logAiUsage`
@@ -174,7 +174,7 @@ export async function dispatchInboundToAiReply(
       provider: config.provider,
       model: config.model,
       usage,
-    })
+    });
 
     if (handoff || !text) {
       // The model can't (or shouldn't) answer: tell the customer politely,
@@ -189,15 +189,15 @@ export async function dispatchInboundToAiReply(
         messages,
         replyCount: conv.ai_reply_count ?? 0,
         reason: 'could not answer confidently',
-      })
-      return
+      });
+      return;
     }
 
     if (
       inboundMessageId &&
       (await hasNewerInbound(db, conversationId, inboundMessageId))
     ) {
-      return
+      return;
     }
 
     // Atomically claim a reply slot: the cap check + increment happen in
@@ -210,17 +210,17 @@ export async function dispatchInboundToAiReply(
       {
         conversation_id: conversationId,
         max_replies: config.autoReplyMaxPerConversation,
-      },
-    )
+      }
+    );
     if (claimErr) {
       // A real error here (vs. losing the cap race) is almost always a
       // deploy issue — e.g. `claim_ai_reply_slot` not EXECUTE-able by the
       // service role, or the migration not applied. Log it loudly: a
       // silent return makes "auto-reply never fires" undiagnosable.
-      console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr)
-      return
+      console.error('[ai auto-reply] claim_ai_reply_slot failed:', claimErr);
+      return;
     }
-    if (claimed !== true) return
+    if (claimed !== true) return;
 
     await engineSendText({
       accountId,
@@ -229,16 +229,16 @@ export async function dispatchInboundToAiReply(
       contactId,
       text,
       aiGenerated: true,
-    })
+    });
   } catch (err) {
-    console.error('[ai auto-reply] dispatch failed:', err)
+    console.error('[ai auto-reply] dispatch failed:', err);
   }
 }
 
 async function hasNewerInbound(
   db: ReturnType<typeof supabaseAdmin>,
   conversationId: string,
-  inboundMessageId: string,
+  inboundMessageId: string
 ): Promise<boolean> {
   const { data, error } = await db
     .from('messages')
@@ -246,9 +246,9 @@ async function hasNewerInbound(
     .eq('conversation_id', conversationId)
     .eq('sender_type', 'customer')
     .order('created_at', { ascending: false })
-    .limit(1)
-  if (error || !data || data.length === 0) return false
-  return data[0].message_id !== inboundMessageId
+    .limit(1);
+  if (error || !data || data.length === 0) return false;
+  return data[0].message_id !== inboundMessageId;
 }
 
 /**
@@ -259,27 +259,27 @@ async function hasNewerInbound(
 async function showTypingIndicator(
   db: ReturnType<typeof supabaseAdmin>,
   accountId: string,
-  inboundMessageId: string,
+  inboundMessageId: string
 ): Promise<void> {
   try {
     const { phoneNumberId, accessToken } = await loadAccountMetaCredentials(
       db,
-      accountId,
-    )
+      accountId
+    );
     await sendTypingIndicator({
       phoneNumberId,
       accessToken,
       messageId: inboundMessageId,
-    })
+    });
   } catch (err) {
-    console.warn('[ai auto-reply] typing indicator failed (continuing):', err)
+    console.warn('[ai auto-reply] typing indicator failed (continuing):', err);
   }
 }
 
 /** What the customer sees when the bot passes the chat to the team. */
 export const HANDOFF_CUSTOMER_MESSAGE =
   "Thank you for your message! I'm passing this chat to our team so they can help you personally. " +
-  'A member of the Kiro Prints team will reply here as soon as possible.'
+  'A member of the Kiro Prints team will reply here as soon as possible.';
 
 /**
  * Kiro Prints handoff: (1) send the customer a short, polite note,
@@ -288,28 +288,28 @@ export const HANDOFF_CUSTOMER_MESSAGE =
  * Each step is best-effort so one failure never blocks the others.
  */
 async function handOffToHuman(args: {
-  db: ReturnType<typeof supabaseAdmin>
-  accountId: string
-  conversationId: string
-  contactId: string
-  configOwnerUserId: string
-  handoffAgentId: string | null
-  messages: Parameters<typeof buildHandoffSummary>[0]['messages']
-  replyCount: number
-  reason: string
+  db: ReturnType<typeof supabaseAdmin>;
+  accountId: string;
+  conversationId: string;
+  contactId: string;
+  configOwnerUserId: string;
+  handoffAgentId: string | null;
+  messages: Parameters<typeof buildHandoffSummary>[0]['messages'];
+  replyCount: number;
+  reason: string;
 }): Promise<void> {
-  const { db, conversationId } = args
+  const { db, conversationId } = args;
   const summary = buildHandoffSummary({
     messages: args.messages,
     replyCount: args.replyCount,
-  })
+  });
 
   // Pause first, so a second inbound arriving meanwhile can't trigger
   // a second handoff message.
   await db
     .from('conversations')
     .update({ ai_autoreply_disabled: true, ai_handoff_summary: summary })
-    .eq('id', conversationId)
+    .eq('id', conversationId);
 
   try {
     await engineSendText({
@@ -319,9 +319,9 @@ async function handOffToHuman(args: {
       contactId: args.contactId,
       text: HANDOFF_CUSTOMER_MESSAGE,
       aiGenerated: true,
-    })
+    });
   } catch (err) {
-    console.error('[ai auto-reply] handoff message failed:', err)
+    console.error('[ai auto-reply] handoff message failed:', err);
   }
 
   if (args.handoffAgentId) {
@@ -329,10 +329,10 @@ async function handOffToHuman(args: {
       .from('conversations')
       .update({ assigned_agent_id: args.handoffAgentId })
       .eq('id', conversationId)
-      .is('assigned_agent_id', null)
+      .is('assigned_agent_id', null);
   }
 
-  await notifyOwnerOnTelegram(db, args.contactId, args.reason, summary)
+  await notifyOwnerOnTelegram(db, args.contactId, args.reason, summary);
 }
 
 /** Sends the owner a Telegram message. Silently skipped when the
@@ -341,21 +341,24 @@ async function notifyOwnerOnTelegram(
   db: ReturnType<typeof supabaseAdmin>,
   contactId: string,
   reason: string,
-  summary: string,
+  summary: string
 ): Promise<void> {
-  const token = process.env.TELEGRAM_BOT_TOKEN
-  const chatId = process.env.TELEGRAM_CHAT_ID
-  if (!token || !chatId) return
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return;
   try {
     const { data: contact } = await db
       .from('contacts')
       .select('name, phone')
       .eq('id', contactId)
-      .maybeSingle()
-    const who = [contact?.name, contact?.phone ? `+${String(contact.phone).replace(/^\+/, '')}` : null]
+      .maybeSingle();
+    const who = [
+      contact?.name,
+      contact?.phone ? `+${String(contact.phone).replace(/^\+/, '')}` : null,
+    ]
       .filter(Boolean)
-      .join(' ')
-    const site = process.env.NEXT_PUBLIC_SITE_URL || ''
+      .join(' ');
+    const site = process.env.NEXT_PUBLIC_SITE_URL || '';
     const text = [
       '🙋 WhatsApp chat handed to you',
       `Customer: ${who || 'unknown'}`,
@@ -364,14 +367,22 @@ async function notifyOwnerOnTelegram(
       site ? `Reply in the inbox: ${site.replace(/\/$/, '')}/inbox` : '',
     ]
       .filter(Boolean)
-      .join('\n')
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
-    })
-    if (!res.ok) console.warn('[ai auto-reply] Telegram notify failed:', res.status)
+      .join('\n');
+    const res = await fetch(
+      `https://api.telegram.org/bot${token}/sendMessage`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text,
+          disable_web_page_preview: true,
+        }),
+      }
+    );
+    if (!res.ok)
+      console.warn('[ai auto-reply] Telegram notify failed:', res.status);
   } catch (err) {
-    console.warn('[ai auto-reply] Telegram notify failed:', err)
+    console.warn('[ai auto-reply] Telegram notify failed:', err);
   }
 }

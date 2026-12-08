@@ -22,3 +22,26 @@ describe('latestUserMessage', () => {
     expect(latestUserMessage([])).toBe('')
   })
 })
+
+import { unansweredUserMessages } from './query'
+
+describe('unansweredUserMessages', () => {
+  it('joins every customer message since the last business reply', () => {
+    expect(
+      unansweredUserMessages([
+        { role: 'user', content: 'old' },
+        { role: 'assistant', content: 'reply' },
+        { role: 'user', content: 'How much is the elixa lamp' },
+        { role: 'user', content: 'Hi there' },
+      ]),
+    ).toBe('How much is the elixa lamp\nHi there')
+  })
+  it('falls back to the latest customer message', () => {
+    expect(
+      unansweredUserMessages([
+        { role: 'user', content: 'q' },
+        { role: 'assistant', content: 'a' },
+      ]),
+    ).toBe('q')
+  })
+})
