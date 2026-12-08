@@ -12,7 +12,11 @@ const GRAPH = 'https://graph.facebook.com/v21.0';
 // Meta error 131047: more than 24 hours since the owner last messaged the shop number.
 const OUTSIDE_WINDOW = 131047;
 
-export type AlertButton = { text: string; callback_data?: string; url?: string };
+export type AlertButton = {
+  text: string;
+  callback_data?: string;
+  url?: string;
+};
 export type Alert = {
   text: string;
   buttons?: AlertButton[][];
@@ -40,11 +44,18 @@ export async function shopCreds(): Promise<Creds> {
     .limit(1)
     .maybeSingle();
   if (error || !data) throw new Error('WhatsApp is not set up in the CRM');
-  return { phoneNumberId: data.phone_number_id, wabaId: data.waba_id, token: decrypt(data.access_token) };
+  return {
+    phoneNumberId: data.phone_number_id,
+    wabaId: data.waba_id,
+    token: decrypt(data.access_token),
+  };
 }
 
 class GraphError extends Error {
-  constructor(message: string, readonly code: number | null) {
+  constructor(
+    message: string,
+    readonly code: number | null
+  ) {
     super(message);
   }
 }
@@ -52,24 +63,42 @@ class GraphError extends Error {
 async function graph(c: Pick<Creds, 'token'>, path: string, body: unknown) {
   const res = await fetch(`${GRAPH}/${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', Authorization: `Bearer ${c.token}` },
+    headers: {
+      'content-type': 'application/json',
+      Authorization: `Bearer ${c.token}`,
+    },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) {
     const e = data.error || {};
-    const msg = [e.message, e.error_user_title, e.error_user_msg, e.error_data?.details].filter(Boolean).join(' – ');
+    const msg = [
+      e.message,
+      e.error_user_title,
+      e.error_user_msg,
+      e.error_data?.details,
+    ]
+      .filter(Boolean)
+      .join(' – ');
     throw new GraphError(msg || `HTTP ${res.status}`, e.code ?? null);
   }
   return data;
 }
 
 function send(c: Creds, to: string, payload: Record<string, unknown>) {
-  return graph(c, `${c.phoneNumberId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to, ...payload });
+  return graph(c, `${c.phoneNumberId}/messages`, {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to,
+    ...payload,
+  });
 }
 
 export function sendText(c: Creds, to: string, text: string) {
-  return send(c, to, { type: 'text', text: { body: text.slice(0, 4000), preview_url: false } });
+  return send(c, to, {
+    type: 'text',
+    text: { body: text.slice(0, 4000), preview_url: false },
+  });
 }
 
 /** Button label for WhatsApp: no leading emoji, max 20 characters. */
@@ -77,20 +106,35 @@ function title(t: string) {
   return t.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 20);
 }
 
-export function sendButtons(c: Creds, to: string, body: string, buttons: { id: string; title: string }[]) {
+export function sendButtons(
+  c: Creds,
+  to: string,
+  body: string,
+  buttons: { id: string; title: string }[]
+) {
   return send(c, to, {
     type: 'interactive',
     interactive: {
       type: 'button',
       body: { text: body.slice(0, 1000) },
-      action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id, title: title(b.title) } })) },
+      action: {
+        buttons: buttons
+          .slice(0, 3)
+          .map((b) => ({
+            type: 'reply',
+            reply: { id: b.id, title: title(b.title) },
+          })),
+      },
     },
   });
 }
 
 /** Template text can't contain new lines; keep it short. */
 function flat(s: string, max = 900) {
-  return s.replace(/\s*\n+\s*/g, ' · ').replace(/\s{4,}/g, ' ').slice(0, max);
+  return s
+    .replace(/\s*\n+\s*/g, ' · ')
+    .replace(/\s{4,}/g, ' ')
+    .slice(0, max);
 }
 
 /** Sends one alert to the owner's WhatsApp. No-op when KIRO_OWNER_WHATSAPP isn't set. */
@@ -114,7 +158,7 @@ export async function sendOwnerAlert(alert: Alert) {
       c,
       to,
       links.length ? 'Tap when the customer has replied:' : alert.text,
-      actions.map((b) => ({ id: `kiro:${b.callback_data}`, title: b.text })),
+      actions.map((b) => ({ id: `kiro:${b.callback_data}`, title: b.text }))
     );
   } catch (e) {
     if (!(e instanceof GraphError) || e.code !== OUTSIDE_WINDOW) throw e;
@@ -127,10 +171,31 @@ export async function sendOwnerAlert(alert: Alert) {
           name: TEMPLATES.cod,
           language: { code: 'en' },
           components: [
-            { type: 'body', parameters: [{ type: 'text', text: alert.cod.name }, { type: 'text', text: flat(alert.cod.summary, 300) }] },
-            { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: `kiro:show:${id}` }] },
-            { type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: `kiro:ok:${id}` }] },
-            { type: 'button', sub_type: 'quick_reply', index: '2', parameters: [{ type: 'payload', payload: `kiro:cx:${id}` }] },
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: alert.cod.name },
+                { type: 'text', text: flat(alert.cod.summary, 300) },
+              ],
+            },
+            {
+              type: 'button',
+              sub_type: 'quick_reply',
+              index: '0',
+              parameters: [{ type: 'payload', payload: `kiro:show:${id}` }],
+            },
+            {
+              type: 'button',
+              sub_type: 'quick_reply',
+              index: '1',
+              parameters: [{ type: 'payload', payload: `kiro:ok:${id}` }],
+            },
+            {
+              type: 'button',
+              sub_type: 'quick_reply',
+              index: '2',
+              parameters: [{ type: 'payload', payload: `kiro:cx:${id}` }],
+            },
           ],
         },
       });
@@ -140,7 +205,12 @@ export async function sendOwnerAlert(alert: Alert) {
         template: {
           name: TEMPLATES.alert,
           language: { code: 'en' },
-          components: [{ type: 'body', parameters: [{ type: 'text', text: flat(alert.text) }] }],
+          components: [
+            {
+              type: 'body',
+              parameters: [{ type: 'text', text: flat(alert.text) }],
+            },
+          ],
         },
       });
     }
@@ -158,10 +228,18 @@ type InboundMessage = {
  * owner's taps on alert buttons and returns true so the message is not
  * passed to the inbox / AI bot. Everything else returns false.
  */
-export async function handleOwnerMessage(message: InboundMessage, c: Creds): Promise<boolean> {
+export async function handleOwnerMessage(
+  message: InboundMessage,
+  c: Creds
+): Promise<boolean> {
   const owner = ownerNumber();
-  if (!owner || String(message.from || '').replace(/\D/g, '') !== owner) return false;
-  const id = message.interactive?.button_reply?.id ?? message.interactive?.list_reply?.id ?? message.button?.payload ?? '';
+  if (!owner || String(message.from || '').replace(/\D/g, '') !== owner)
+    return false;
+  const id =
+    message.interactive?.button_reply?.id ??
+    message.interactive?.list_reply?.id ??
+    message.button?.payload ??
+    '';
   if (!id.startsWith('kiro:')) return false;
 
   try {
@@ -185,7 +263,11 @@ export async function handleOwnerMessage(message: InboundMessage, c: Creds): Pro
     }
   } catch (e) {
     console.error('[kiro] owner WhatsApp tap failed', e);
-    await sendText(c, owner, `Something went wrong: ${(e as Error).message}`.slice(0, 300)).catch(() => {});
+    await sendText(
+      c,
+      owner,
+      `Something went wrong: ${(e as Error).message}`.slice(0, 300)
+    ).catch(() => {});
   }
   return true;
 }
@@ -193,7 +275,8 @@ export async function handleOwnerMessage(message: InboundMessage, c: Creds): Pro
 /** Creates the two alert templates on the shop's WhatsApp account (safe to re-run). */
 export async function createTemplates() {
   const c = await shopCreds();
-  if (!c.wabaId) throw new Error('No WhatsApp Business Account id saved in the CRM');
+  if (!c.wabaId)
+    throw new Error('No WhatsApp Business Account id saved in the CRM');
   const defs = [
     {
       name: TEMPLATES.alert,
@@ -203,7 +286,13 @@ export async function createTemplates() {
         {
           type: 'BODY',
           text: 'Kiro Prints shop update: {{1}}\n\nReply to this message to get the full details here.',
-          example: { body_text: [['New order #1015 – ₹1,699 · 1 × Kiro Elixa Table Lamp · Payment: paid']] },
+          example: {
+            body_text: [
+              [
+                'New order #1015 – ₹1,699 · 1 × Kiro Elixa Table Lamp · Payment: paid',
+              ],
+            ],
+          },
         },
       ],
     },
@@ -214,8 +303,10 @@ export async function createTemplates() {
       components: [
         {
           type: 'BODY',
-          text: 'Cash on delivery order {{1}} needs the customer\'s confirmation before printing: {{2}}.\n\nTap a button below.',
-          example: { body_text: [['#1015 (₹1,798)', '1 × Kiro Ondelle Table Lamp']] },
+          text: "Cash on delivery order {{1}} needs the customer's confirmation before printing: {{2}}.\n\nTap a button below.",
+          example: {
+            body_text: [['#1015 (₹1,798)', '1 × Kiro Ondelle Table Lamp']],
+          },
         },
         {
           type: 'BUTTONS',

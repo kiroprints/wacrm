@@ -28,18 +28,24 @@ export type ActionResult = {
   };
 };
 
-export function parseAction(data: string): { action: string; legacyId: string } | null {
+export function parseAction(
+  data: string
+): { action: string; legacyId: string } | null {
   const [action, legacyId] = String(data || '').split(':');
   if (!action || !/^\d+$/.test(legacyId || '')) return null;
   return { action, legacyId };
 }
 
-export async function runAction(action: string, legacyId: string): Promise<ActionResult> {
+export async function runAction(
+  action: string,
+  legacyId: string
+): Promise<ActionResult> {
   const order = await getOrder(legacyId);
   if (!order) return { toast: 'Order not found in Shopify.', alert: true };
 
   if (action === 'ok') {
-    if (order.cancelled) return { toast: `${order.name} is already cancelled.`, alert: true };
+    if (order.cancelled)
+      return { toast: `${order.name} is already cancelled.`, alert: true };
     if (!hasTag(order, CONFIRMED_TAG)) await addTag(order.id, CONFIRMED_TAG);
     return {
       toast: `${order.name} confirmed ✅`,
@@ -47,7 +53,8 @@ export async function runAction(action: string, legacyId: string): Promise<Actio
     };
   }
   if (action === 'cx') {
-    if (order.cancelled) return { toast: `${order.name} is already cancelled.` };
+    if (order.cancelled)
+      return { toast: `${order.name} is already cancelled.` };
     return {
       toast: 'Check and confirm below.',
       confirm: {
@@ -60,7 +67,11 @@ export async function runAction(action: string, legacyId: string): Promise<Actio
     };
   }
   if (action === 'cxy') {
-    if (order.cancelled) return { toast: `${order.name} was already cancelled.`, settle: 'Already cancelled.' };
+    if (order.cancelled)
+      return {
+        toast: `${order.name} was already cancelled.`,
+        settle: 'Already cancelled.',
+      };
     if (order.fulfilled) {
       return {
         toast: `${order.name} has already shipped, so it wasn't cancelled.`,
@@ -68,12 +79,19 @@ export async function runAction(action: string, legacyId: string): Promise<Actio
         settle: '❗ Not cancelled: it has already shipped.',
       };
     }
-    await cancelOrder(order.id, 'COD: customer did not confirm on WhatsApp (cancelled by the owner from an alert).');
+    await cancelOrder(
+      order.id,
+      'COD: customer did not confirm on WhatsApp (cancelled by the owner from an alert).'
+    );
     return {
       toast: `${order.name} cancelled`,
       settle: `🗑️ ${order.name} cancelled. The customer was emailed.`,
     };
   }
-  if (action === 'no') return { toast: 'Kept.', settle: `↩️ ${order.name} kept, nothing changed.` };
+  if (action === 'no')
+    return {
+      toast: 'Kept.',
+      settle: `↩️ ${order.name} kept, nothing changed.`,
+    };
   return { toast: 'Unknown button.' };
 }

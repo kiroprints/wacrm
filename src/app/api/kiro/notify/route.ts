@@ -8,7 +8,11 @@ import { Alert, ownerNumber, sendOwnerAlert } from '@/lib/kiro/wa-owner';
 export const maxDuration = 30;
 
 export async function POST(req: Request) {
-  if (!shopifyReady()) return NextResponse.json({ ok: false, error: 'not configured' }, { status: 503 });
+  if (!shopifyReady())
+    return NextResponse.json(
+      { ok: false, error: 'not configured' },
+      { status: 503 }
+    );
   const raw = await req.text();
   if (!verifyShopifyHmac(raw, req.headers.get('x-kiro-hmac'))) {
     return NextResponse.json({ ok: false }, { status: 401 });
@@ -23,5 +27,9 @@ export async function POST(req: Request) {
       errors.push((e as Error).message);
     }
   }
-  return NextResponse.json({ ok: errors.length === 0, sent: (alerts || []).length - errors.length, errors });
+  return NextResponse.json({
+    ok: errors.length === 0,
+    sent: (alerts || []).length - errors.length,
+    errors,
+  });
 }

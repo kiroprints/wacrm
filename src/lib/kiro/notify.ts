@@ -19,12 +19,18 @@ export function telegramOn() {
   return process.env.KIRO_TELEGRAM_OFF !== 'true';
 }
 
-export async function notifyOwner(alert: Alert, opts: { telegram?: boolean; whatsapp?: boolean } = {}) {
+export async function notifyOwner(
+  alert: Alert,
+  opts: { telegram?: boolean; whatsapp?: boolean } = {}
+) {
   const jobs: Promise<unknown>[] = [];
-  if (opts.telegram !== false && telegramOn()) jobs.push(sendTelegram(alert.text, alert.buttons));
+  if (opts.telegram !== false && telegramOn())
+    jobs.push(sendTelegram(alert.text, alert.buttons));
   if (opts.whatsapp !== false) jobs.push(sendOwnerAlert(alert));
   const results = await Promise.allSettled(jobs);
-  for (const r of results) if (r.status === 'rejected') console.error('[kiro] alert channel failed', r.reason);
+  for (const r of results)
+    if (r.status === 'rejected')
+      console.error('[kiro] alert channel failed', r.reason);
 }
 
 /** Full alert for a new order; COD orders get the buttons. */
@@ -34,7 +40,11 @@ export async function announceOrder(o: KiroOrder) {
     await notifyOwner({
       text: codText(o),
       buttons: codButtons(o),
-      cod: { legacyId: o.legacyId, name: `${o.name} (${inr(o.total)})`, summary: o.items.map(itemLabel).join(', ') },
+      cod: {
+        legacyId: o.legacyId,
+        name: `${o.name} (${inr(o.total)})`,
+        summary: o.items.map(itemLabel).join(', '),
+      },
     });
   }
 }
