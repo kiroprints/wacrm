@@ -147,7 +147,8 @@ export async function dispatchInboundToAiReply(
       db,
       accountId,
       config,
-      unansweredUserMessages(messages)
+      unansweredUserMessages(messages),
+      3, // Kiro Prints: fewer excerpts to stay inside Groq's free token limits
     );
 
     // Kiro Prints: always give the bot the full price list, whatever the

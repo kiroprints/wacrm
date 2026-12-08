@@ -28,7 +28,7 @@ export const HANDOFF_SENTINEL = '[[HANDOFF]]'
 export const MAX_OUTPUT_TOKENS = 1024
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
-const DEFAULT_CONTEXT_MESSAGE_LIMIT = 20
+const DEFAULT_CONTEXT_MESSAGE_LIMIT = 12
 
 /** Per-call provider timeout. Override with `AI_REQUEST_TIMEOUT_MS`. */
 export function aiRequestTimeoutMs(): number {

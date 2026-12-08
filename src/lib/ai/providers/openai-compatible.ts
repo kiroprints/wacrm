@@ -123,7 +123,11 @@ export async function generateOpenAiCompatible(
       body: JSON.stringify({
         model,
         messages: [{ role: 'system', content: systemPrompt }, ...mergeConsecutive(messages)],
-        max_tokens: MAX_OUTPUT_TOKENS,
+        // Kiro Prints: Groq's free tier counts the requested max_tokens
+        // against its per-minute token limit, so ask for less there, and
+        // keep gpt-oss reasoning short (WhatsApp replies are short).
+        max_tokens: /groq\.com/.test(args.baseUrl ?? '') ? 600 : MAX_OUTPUT_TOKENS,
+        ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     })

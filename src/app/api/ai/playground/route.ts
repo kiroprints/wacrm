@@ -82,6 +82,7 @@ export async function POST(request: Request) {
       accountId,
       config,
       unansweredUserMessages(messages),
+      3,
     )
     // Kiro Prints: mirror the live bot (price list + offers always included).
     const priceList = await loadPriceListChunks(supabaseAdmin(), accountId)
