@@ -34,3 +34,9 @@ describe('Groq model fallback', () => {
     expect(out.text).toBe('Hello *there*')
   })
 })
+
+describe('toWhatsAppFormatting links', () => {
+  it('strips angle brackets around links', () => {
+    expect(toWhatsAppFormatting('See <https://kiroprints.com/x>')).toBe('See https://kiroprints.com/x')
+  })
+})
